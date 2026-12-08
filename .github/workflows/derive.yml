@@ -6,6 +6,9 @@ on:
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
+  # Le contrôle se teste aussi dans la PR qui le modifie
+  pull_request:
+    paths: ["scripts/derive.py", ".github/workflows/derive.yml"]
 
 permissions:
   contents: read
@@ -19,9 +22,6 @@ env:
   ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
   ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
   TF_VAR_resource_group_name: ${{ vars.AZURE_RESOURCE_GROUP }}
-  TF_VAR_container_app_environment_id: ${{ vars.AZURE_CONTAINER_APP_ENVIRONMENT_ID }}
-  TF_VAR_agents_hashes: ${{ vars.AGENTS_HASHES }}
-  TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
 
 jobs:
   derive:
@@ -51,18 +51,18 @@ jobs:
           -backend-config="container_name=${{ vars.TFSTATE_CONTAINER }}"
           -backend-config="key=projet.tfstate"
 
-      # Code 0 : aucune différence. Code 2 : la production ne correspond plus au code.
+      # Terraform ne peut pas tout relire avec une identité en lecture seule (secrets des Container Apps) :
+      # le script compare les réglages de sécurité réels de chaque ressource à l'état Terraform.
       - name: Comparer la production au code
         id: plan
         run: |
-          export TF_VAR_image=$(terraform output -raw image)
+          terraform show -json > etat.json
           set +e
-          terraform plan -input=false -lock=false -detailed-exitcode -no-color > plan.txt 2>&1
-          code=$?
+          python3 ../scripts/derive.py etat.json | tee plan.txt
+          code=${PIPESTATUS[0]}
           set -e
-          cat plan.txt
           echo "code=$code" >> "$GITHUB_OUTPUT"
-          [ "$code" != "1" ] || { echo "::error::Le plan a échoué"; exit 1; }
+          [ "$code" = "0" ] || [ "$code" = "2" ] || { echo "::error::Le contrôle a échoué"; exit 1; }
 
       - name: Ouvrir une issue si la production a dérivé
         if: steps.plan.outputs.code == '2'
@@ -76,7 +76,7 @@ jobs:
             echo "Run : $RUN_URL"
             echo
             echo '```'
-            grep -E '^\s+[~+-] |Plan:' plan.txt | head -40
+            cat plan.txt
             echo '```'
             echo
             echo "À faire : identifier qui a modifié la ressource, puis relancer le déploiement depuis main pour revenir à l'état du code."

@@ -167,9 +167,11 @@ jobs:
           echo "TF_VAR_image=$image" >> "$GITHUB_ENV"
           echo "Image prise pour le plan : $image"
 
+      # -refresh=false : l'identité PLAN est en lecture seule et ne peut pas lire les secrets des
+      # Container Apps. Le plan compare donc le code à l'état connu ; la dérive est contrôlée à part (derive.yml).
       - name: Plan
         run: |
-          terraform plan -input=false -lock=false -out=tfplan
+          terraform plan -input=false -lock=false -refresh=false -out=tfplan
           terraform show -json tfplan > plan.json
 
       - name: Installer Conftest (version fixée, somme de contrôle vérifiée)
