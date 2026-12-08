@@ -3,6 +3,8 @@ name: chaine
 on:
   push:
     branches: [main]
+    # La documentation et les workflows de démo ne changent pas la production : pas de déploiement
+    paths-ignore: ["docs/**", "**.md", ".github/workflows/demo-*.yml"]
   pull_request:
   workflow_dispatch:
 

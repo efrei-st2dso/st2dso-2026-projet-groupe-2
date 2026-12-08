@@ -1,0 +1,29 @@
+name: demo-derive
+
+# Démo E5 : simule une modification faite « à la main » en production, hors du pipeline
+# (une étiquette ajoutée sur le compte de stockage). Le contrôle derive.yml doit la détecter.
+# Lancement manuel, avec l'identité DEPLOY : passe donc par l'approbation de l'environnement production.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  modification-manuelle:
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - name: Connexion à Azure (OIDC, identité DEPLOY)
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID_DEPLOY }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Modifier la production sans passer par le code
+        run: |
+          compte=$(az storage account list --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" --query "[?starts_with(name,'stprojetg2')].name | [0]" -o tsv)
+          az storage account update --name "$compte" --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" --tags modifie-a-la-main=oui --query tags
+          echo "Étiquette ajoutée à la main sur $compte : le contrôle de dérive doit le voir."
