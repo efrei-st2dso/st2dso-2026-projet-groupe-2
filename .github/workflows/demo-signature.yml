@@ -1,0 +1,34 @@
+name: demo-signature
+
+# Démo E4 : la vérification Cosign du job deploy refuse toute image qui n'a pas été signée
+# par notre workflow chaine.yml sur main. On la lance ici sur une image publique non signée par nous.
+on:
+  pull_request:
+    paths: [".github/workflows/demo-signature.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  image-non-signee:
+    runs-on: ubuntu-24.04
+    env:
+      IMAGE: docker.io/library/python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+      IDENTITE_SIGNATURE: https://github.com/${{ github.repository }}/.github/workflows/chaine.yml@refs/heads/main
+      EMETTEUR_SIGNATURE: https://token.actions.githubusercontent.com
+    steps:
+      - name: Installer Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      # Même commande que dans le job deploy : elle doit échouer, donc le déploiement serait arrêté
+      - name: Vérifier la signature d'une image non signée par nous
+        run: |
+          echo "Image testée : $IMAGE"
+          echo "Signature exigée : $IDENTITE_SIGNATURE"
+          if cosign verify --certificate-identity "$IDENTITE_SIGNATURE" --certificate-oidc-issuer "$EMETTEUR_SIGNATURE" "$IMAGE"; then
+            echo "::error::L'image a été acceptée alors qu'elle n'est pas signée par notre pipeline"
+            exit 1
+          fi
+          echo "REFUSÉE : cette image n'est pas signée par notre pipeline, elle ne serait jamais déployée."
