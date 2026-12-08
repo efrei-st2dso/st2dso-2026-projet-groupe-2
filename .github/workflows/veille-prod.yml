@@ -1,0 +1,64 @@
+name: veille-prod
+
+# Menace E4 : une faille est publiée après la mise en ligne, dans un composant déjà en production.
+# Chaque jour, on rescanne le SBOM de l'image en production avec la base de vulnérabilités du jour.
+on:
+  schedule:
+    - cron: "30 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+env:
+  TRIVY_VERSION: "0.77.0"
+
+jobs:
+  veille:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Récupérer le SBOM du dernier déploiement réussi
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow chaine.yml --branch main --event push \
+            --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          test -n "$run_id"
+          echo "RUN_SOURCE=$run_id" >> "$GITHUB_ENV"
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name sbom --dir .
+          echo "SBOM du run $run_id : $(jq '.components | length' sbom.cdx.json) composants"
+
+      - name: Installer Trivy (version fixée, somme de contrôle vérifiée)
+        run: |
+          base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          archive="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sSfLO "$base/$archive"
+          curl -sSfL "$base/trivy_${TRIVY_VERSION}_checksums.txt" -o checksums.txt
+          grep " $archive\$" checksums.txt | sha256sum -c -
+          tar -xzf "$archive" trivy
+          sudo mv trivy /usr/local/bin/
+
+      - name: Rescanner le SBOM de la production
+        id: scan
+        run: |
+          trivy sbom --severity HIGH,CRITICAL --no-progress sbom.cdx.json | tee rapport.txt
+          trivy sbom --severity CRITICAL --ignore-unfixed --format json --no-progress sbom.cdx.json > critiques.json
+          n=$(jq '[.Results[]?.Vulnerabilities[]?] | length' critiques.json)
+          echo "Vulnérabilités critiques corrigeables en production : $n"
+          echo "n=$n" >> "$GITHUB_OUTPUT"
+
+      - name: Ouvrir une issue s'il y a une faille critique en production
+        if: steps.scan.outputs.n != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Le SBOM de l'image en production (run $RUN_SOURCE) contient ${{ steps.scan.outputs.n }} vulnérabilité(s) critique(s) qui ont un correctif."
+            echo
+            jq -r '.Results[]?.Vulnerabilities[]? | "- \(.VulnerabilityID) : \(.PkgName) \(.InstalledVersion) → \(.FixedVersion)"' critiques.json | sort -u
+            echo
+            echo "À faire : fusionner la PR Dependabot correspondante (ou mettre à jour la dépendance), puis redéployer."
+          } > corps.md
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Faille critique dans l'image en production" --body-file corps.md
