@@ -1,0 +1,113 @@
+name: chaine
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chaine-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: coffre
+  # Outils en ligne de commande, versions fixées (sommes de contrôle vérifiées à l'installation)
+  GITLEAKS_VERSION: "8.30.1"
+  TRIVY_VERSION: "0.77.0"
+
+jobs:
+  # Menace E2 : un secret poussé dans le dépôt. On cherche dans TOUT l'historique (bloquant).
+  secrets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Installer Gitleaks (version fixée, somme de contrôle vérifiée)
+        run: |
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfLO "$base/$archive"
+          curl -sSfL "$base/gitleaks_${GITLEAKS_VERSION}_checksums.txt" -o checksums.txt
+          grep " $archive\$" checksums.txt | sha256sum -c -
+          tar -xzf "$archive" gitleaks
+          sudo mv gitleaks /usr/local/bin/
+          gitleaks version
+
+      # --redact : la valeur d'un secret trouvé n'apparaît jamais dans les logs
+      - name: Rechercher des secrets dans l'historique
+        run: gitleaks git --redact --verbose --exit-code 1 .
+
+  # Menaces E3/E4 : code cassé ou dépendance vulnérable
+  app:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Tests du service
+        working-directory: app
+        run: |
+          python3 -m venv .venv
+          . .venv/bin/activate
+          pip install --quiet -r requirements.txt -r requirements-dev.txt
+          pytest -q
+
+      - name: Construire l'image
+        run: docker build -t "$IMAGE:$GITHUB_SHA" app
+
+      - name: Vérifier le conteneur (non root, /health répond)
+        run: |
+          uid=$(docker run --rm "$IMAGE:$GITHUB_SHA" id -u)
+          echo "Utilisateur du conteneur : uid $uid"
+          [ "$uid" != "0" ] || { echo "::error::Le conteneur tourne en root"; exit 1; }
+          docker run -d --name coffre -p 8000:8000 -e STOCKAGE_LOCAL=/tmp/coffre "$IMAGE:$GITHUB_SHA"
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/health || true)
+            [ "$code" = "200" ] && break
+            sleep 1
+          done
+          echo "GET /health : HTTP $code"
+          [ "$code" = "200" ] || { docker logs coffre; echo "::error::/health ne répond pas 200"; exit 1; }
+
+      - name: Installer Trivy (version fixée, somme de contrôle vérifiée)
+        run: |
+          base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          archive="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sSfLO "$base/$archive"
+          curl -sSfL "$base/trivy_${TRIVY_VERSION}_checksums.txt" -o checksums.txt
+          grep " $archive\$" checksums.txt | sha256sum -c -
+          tar -xzf "$archive" trivy
+          sudo mv trivy /usr/local/bin/
+          trivy --version
+
+      - name: Rapport Trivy (HIGH et CRITICAL, informatif)
+        run: trivy image --scanners vuln --severity HIGH,CRITICAL --no-progress "$IMAGE:$GITHUB_SHA"
+
+      # Bloquant : une vulnérabilité critique qui a un correctif arrête la chaîne
+      - name: Bloquer sur les vulnérabilités critiques corrigeables
+        run: trivy image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress "$IMAGE:$GITHUB_SHA"
+
+      - name: Produire le SBOM de l'image (CycloneDX)
+        run: |
+          trivy image --format cyclonedx --output sbom.cdx.json --no-progress "$IMAGE:$GITHUB_SHA"
+          echo "Composants dans le SBOM : $(jq '.components | length' sbom.cdx.json)"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom
+          path: sbom.cdx.json
+          retention-days: 90
+
+      - name: Sauvegarder l'image contrôlée
+        run: docker save "$IMAGE:$GITHUB_SHA" -o image.tar
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: image
+          path: image.tar
+          retention-days: 1

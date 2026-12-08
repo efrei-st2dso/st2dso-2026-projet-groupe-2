@@ -1,0 +1,3 @@
+# Outils de test, jamais installés dans l'image de production
+pytest==9.2.0
+httpx==0.29.0
