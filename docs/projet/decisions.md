@@ -11,7 +11,7 @@ Quatre développeurs, dont un de l'ESN qui ne doit avoir aucun accès à la prod
 1. Déploiement automatique dès la fusion sur main, la relecture de la PR servant de seule barrière.
 2. Approbation humaine du déploiement dans un environnement GitHub protégé, en plus des contrôles automatiques.
 3. Tout bloquer : Trivy sur HIGH et CRITICAL, Checkov bloquant, même sans correctif disponible.
-4. Ne rien bloquer et seulement alerter.
+4. Ne rien bloquer et seulement signaler les problèmes.
 
 ### Choix
 
@@ -57,7 +57,7 @@ Le pipeline doit lire Azure sur chaque PR (plan Terraform) et écrire en product
 
 Option 2 avec **deux identités** :
 
-- **PLAN**, lecture seule, acceptée pour les sujets `pull_request` et `main` : sert au plan, à la dérive et à la lecture des alertes ;
+- **PLAN**, lecture seule, acceptée pour les sujets `pull_request` et `main` : sert au plan et à la dérive ;
 - **DEPLOY**, Contributor sur le groupe de ressources, acceptée **uniquement** pour le sujet `environment:production`, donc seulement après approbation.
 
 Dans l'application, aucun mot de passe non plus : une identité managée tire l'image (AcrPull) et lit/écrit les documents (Storage Blob Data Contributor) ; la clé partagée du stockage et le compte admin du registre sont désactivés. Les jetons des agents ne sont jamais stockés : la variable `AGENTS_HASHES` ne contient que leurs empreintes SHA-256, générées par l'administrateur avec `python -m coffre.jeton`.
@@ -70,7 +70,7 @@ Dans l'application, aucun mot de passe non plus : une identité managée tire l'
 
 ### Risque accepté
 
-- La chaîne de connexion d'Application Insights est dans l'état Terraform (stocké dans Azure, accès Entra ID seulement) et en secret de la Container App. Elle permet d'envoyer de la télémétrie, pas de lire les documents.
+- La chaîne de connexion d'Application Insights est dans l'état Terraform (stocké dans Azure, accès Entra ID seulement) et en secret de la Container App. Elle permet d'envoyer des journaux, pas de lire les documents.
 - DEPLOY est Contributor sur tout le groupe de ressources : plus large que nécessaire, mais imposé par Terraform qui crée les ressources. Elle n'est utilisable qu'après approbation.
 - Les empreintes des jetons sont une variable du dépôt, visibles des membres ; elles ne permettent pas de retrouver un jeton de 256 bits.
 
@@ -151,33 +151,39 @@ Option 3. `scripts/derive.py` lit l'état Terraform (`terraform show -json`) et 
 
 [commit 4797371](https://github.com/efrei-st2dso/st2dso-2026-projet-groupe-2/commit/4797371), [run 48090901611](https://github.com/efrei-st2dso/st2dso-2026-projet-groupe-2/actions/runs/48090901611) (dérive détectée, issue ouverte), [run 48092125036](https://github.com/efrei-st2dso/st2dso-2026-projet-groupe-2/actions/runs/48092125036) (aucune différence après redéploiement).
 
-## 5. Détecter une attaque et prévenir quelqu'un (E6)
+## 5. Choix de la plateforme : GitHub Actions et Azure Container Apps
 
 ### Contexte
 
-La fuite de l'an dernier venait d'une boîte e-mail d'agent compromise. Pour le coffre, les attaques probables sont : essayer des jetons d'agent, deviner des numéros de dossier, déposer des fichiers piégés par un lien. Une personne doit être prévenue.
+La plateforme est libre mais doit être justifiée. Il faut un endroit pour le code et le pipeline, un registre d'images et un hébergement. Le pipeline tient dans un budget de minutes ; l'équipe est petite et livre plusieurs fois par semaine ; E4 impose de corriger vite, y compris le système sous l'application.
 
 ### Options étudiées
 
-1. Lire les journaux à la main de temps en temps.
-2. Microsoft Defender for Cloud / Sentinel.
-3. Journaux dans Application Insights + une règle d'alerte Azure Monitor sur les refus répétés, avec envoi d'e-mail.
+1. GitHub Actions + Azure Container Apps + registre Azure (ACR).
+2. GitHub Actions + Azure Container Apps + registre GitHub (GHCR).
+3. Une machine virtuelle (ou un VPS chez un hébergeur) gérée par l'équipe, avec Docker.
+4. Azure DevOps (Pipelines) ou un autre cloud (AWS : ECS, ECR).
 
 ### Choix
 
-Option 3. L'application journalise les refus et les lectures de documents (événements JSON avec l'agent et le dossier). La règle `alerte-projet-g2-refus-repetes` compte les réponses 401, 403, 404 et 415 sur 5 minutes ; au-delà de 20, alerte de sévérité 1 et e-mail au groupe d'actions. Le seuil laisse passer quelques erreurs d'un agent qui se trompe, mais pas un balayage. L'alerte, le groupe d'actions et l'adresse e-mail (variable `ALERT_EMAIL`) sont dans Terraform.
+Option 1 :
+
+- **GitHub Actions** : le dépôt est déjà sur GitHub, les environnements protégés (approbation, E1) et OIDC vers Azure (E2) sont intégrés, sans serveur de CI à maintenir ;
+- **Azure Container Apps** : pas de serveur à patcher ; seule notre image change, ce qui tient E4 (la correction d'une faille système passe par l'image de base, scannée par Trivy). L'environnement partagé et l'abonnement du cours sont fournis ;
+- **ACR privé** : l'application tire son image avec son identité managée (rôle AcrPull), sans mot de passe ; les signatures Cosign et l'attestation SBOM sont rangées à côté de l'image.
 
 ### Options écartées et pourquoi
 
-- Option 1 : personne n'est prévenu, contraire à E6.
-- Option 2 : payant par ressource surveillée et activé au niveau de l'abonnement, où nous n'avons pas de droits ; trop lourd pour un petit service.
+- Option 2 : pour que Azure tire une image privée de GHCR, il faut un jeton GitHub stocké dans Azure, donc un secret de plus (E2).
+- Option 3 : système d'exploitation, Docker et accès SSH à maintenir et à surveiller ; une faille du système devient notre travail sous 72 h ; un accès SSH à la production est une porte de plus pour E1.
+- Option 4 : Azure DevOps doublerait les outils sans rien apporter de plus que GitHub ; AWS offrirait le même modèle (OIDC, ECR, ECS) mais l'abonnement du cours est sur Azure.
 
 ### Risque accepté
 
-- Une attaque lente (moins de 20 essais en 5 minutes) ne déclenche pas l'alerte ; les jetons de 256 bits rendent ce type d'attaque inutile.
-- Un agent dont le jeton est volé et qui lit ses propres dossiers ne déclenche aucun refus. Les lectures sont journalisées (`document_lu`) pour l'enquête, mais ne sont pas alertées.
-- Un seul canal (e-mail) ; pas d'astreinte le week-end.
+- Dépendance à deux fournisseurs (GitHub et Microsoft) : une panne de l'un empêche de livrer.
+- L'environnement Container Apps partagé n'a pas de réseau privé : registre et stockage restent joignables depuis Internet, protégés par l'identité seulement (voir les points Checkov acceptés dans `chaine.md`).
+- ACR Basic : pas de vérification des signatures ni de scan côté registre ; c'est le pipeline qui les fait.
 
 ### Trace (commit ou run)
 
-[commit 1df4e91](https://github.com/efrei-st2dso/st2dso-2026-projet-groupe-2/commit/1df4e91), [run 48090455043](https://github.com/efrei-st2dso/st2dso-2026-projet-groupe-2/actions/runs/48090455043) (40 faux jetons, alerte Sev 1 en moins de 3 minutes).
+[commit d7a9c3e](https://github.com/efrei-st2dso/st2dso-2026-projet-groupe-2/commit/d7a9c3e) (OIDC vers Azure), [commit 6e42cc5](https://github.com/efrei-st2dso/st2dso-2026-projet-groupe-2/commit/6e42cc5) (Container Apps, ACR, identité managée), [run 48090388194](https://github.com/efrei-st2dso/st2dso-2026-projet-groupe-2/actions/runs/48090388194) (déploiement).

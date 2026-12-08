@@ -8,7 +8,7 @@ Composants, flux et identités. Aucune identité ne porte de mot de passe : le p
 
 | Identité | Qui l'utilise | Droits | Quand |
 |---|---|---|---|
-| PLAN (OIDC) | pipeline, sur une PR ou sur main | Lecture seule sur le groupe de ressources | plan Terraform, dérive, démo d'attaque |
+| PLAN (OIDC) | pipeline, sur une PR ou sur main | Lecture seule sur le groupe de ressources | plan Terraform, dérive |
 | DEPLOY (OIDC) | pipeline, job `deploy` | Contributor sur le groupe de ressources | seulement dans l'environnement `production`, après approbation |
 | id-projet-g2-coffre (managée) | l'application et le job de purge | AcrPull sur le registre, Storage Blob Data Contributor sur le stockage | en permanence |
 | Agents | personnes de Portelune | lecture de leurs dossiers seulement | jeton personnel, seule son empreinte est en production |
@@ -30,7 +30,6 @@ flowchart LR
   J --> K[Exploitation]
   K --> L[Dérive chaque jour 6 h]
   K --> M[Rescan du SBOM chaque jour 6 h 30]
-  K --> N[Alerte refus répétés<br/>e-mail]
   K --> O[Dependabot chaque jour]
 ```
 
@@ -40,7 +39,7 @@ Budget de minutes : un run complet sur main dure environ 5 minutes (jobs `secret
 
 ### Contrôles
 
-| Contrôle | Étape | Ce qu'il détecte | Bloque, alerte ou périodique | Pourquoi |
+| Contrôle | Étape | Ce qu'il détecte | Bloque ou périodique | Pourquoi |
 |---|---|---|---|---|
 | Gitleaks 8.30.1 sur tout l'historique | Code (PR et main) | Un secret commité, même effacé ensuite | Bloque | E2. Un secret poussé est déjà fuité ; c'est le seul contrôle qui l'empêche d'aller plus loin. Aucun faux positif sur notre dépôt, donc pas de raison de le rendre souple |
 | Tests pytest (13 tests) | Build (PR et main) | Une régression, surtout du contrôle d'accès (un agent qui lit le dossier d'un autre, type refusé, lien après décision) | Bloque | Le contrôle d'accès est la promesse principale faite après la fuite : on ne livre pas un code qui la casse |
@@ -55,7 +54,6 @@ Budget de minutes : un run complet sur main dure environ 5 minutes (jobs `secret
 | Dérive (`derive.yml` + `scripts/derive.py`) | Exploitation | Un réglage de sécurité, une image, une étiquette ou un rôle modifié à la main dans Azure | Périodique (chaque jour 6 h) ; ouvre une issue | E5. Une modification manuelle est repérée en moins de 24 h, avec l'identité en lecture seule |
 | Rescan du SBOM de production (`veille-prod.yml`) | Exploitation | Une faille critique publiée **après** le déploiement | Périodique (chaque jour 6 h 30) ; ouvre une issue | E4. Le délai de 72 h commence à la publication de la faille, pas au prochain commit |
 | Dependabot (pip, docker, actions) | Exploitation | Une nouvelle version, notamment de sécurité | Périodique ; ouvre une PR qui repasse toute la chaîne | E4. La correction arrive déjà prête, il ne reste qu'à relire et approuver |
-| Alerte Azure Monitor `refus-repetes` | Exploitation | Plus de 20 réponses 401/403/404/415 en 5 minutes (jetons essayés, dossiers devinés, fichiers piégés) | Alerte (Sev 1, e-mail) | E6. Une personne est prévenue en quelques minutes |
 
 ### Résultats
 
@@ -69,7 +67,6 @@ Budget de minutes : un run complet sur main dure environ 5 minutes (jobs `secret
 | Démo : image non signée, « no signatures found » | Cosign verify | Corrigé (PR non fusionnée) | Montre qu'une image extérieure est refusée | [PR 13](https://github.com/efrei-st2dso/st2dso-2026-projet-groupe-2/pull/13), [run 48088679890](https://github.com/efrei-st2dso/st2dso-2026-projet-groupe-2/actions/runs/48088679890) |
 | Plan en lecture seule refusé (403 sur `listSecrets`) une fois les ressources créées | Plan Terraform | Corrigé | `-refresh=false` pour le plan de PR ; la dérive est vérifiée à part par `scripts/derive.py` | [commit 4797371](https://github.com/efrei-st2dso/st2dso-2026-projet-groupe-2/commit/4797371) |
 | Démo : étiquette ajoutée à la main sur le stockage | Dérive | Corrigé par redéploiement | Issue ouverte automatiquement, puis retour à 14 ressources sans différence | [run 48090522894](https://github.com/efrei-st2dso/st2dso-2026-projet-groupe-2/actions/runs/48090522894), [run 48090901611](https://github.com/efrei-st2dso/st2dso-2026-projet-groupe-2/actions/runs/48090901611), [run 48092125036](https://github.com/efrei-st2dso/st2dso-2026-projet-groupe-2/actions/runs/48092125036) |
-| Démo : 40 requêtes avec un faux jeton, alerte Sev 1 déclenchée en moins de 3 minutes | Alerte | — | E-mail reçu par l'équipe | [run 48090455043](https://github.com/efrei-st2dso/st2dso-2026-projet-groupe-2/actions/runs/48090455043) |
 | 6 PR Dependabot ouvertes (dont Python 3.15 et versions d'actions) | Dependabot | En attente de relecture | Aucune n'est une correction critique ; elles passent la chaîne comme toute PR | [PR Dependabot](https://github.com/efrei-st2dso/st2dso-2026-projet-groupe-2/pulls?q=is%3Apr+author%3Aapp%2Fdependabot) |
 | Checkov : 15 réussis, 15 en échec | Checkov | 15 acceptés | Détail ci-dessous | [run 48080223577](https://github.com/efrei-st2dso/st2dso-2026-projet-groupe-2/actions/runs/48080223577) |
 
@@ -84,4 +81,4 @@ Budget de minutes : un run complet sur main dure environ 5 minutes (jobs `secret
 | CKV_AZURE_206 | Réplication du stockage | LRS suffit : documents de test, conservés 30 jours au plus ; corbeille de 7 jours contre les suppressions |
 | CKV2_AZURE_1 | Clé de chiffrement gérée par le client | Chiffrement Microsoft + chiffrement d'infrastructure (double) activés. Une clé client demande un Key Vault à gérer, sans gain pour des documents de test |
 | CKV_AZURE_33 | Journaux du service Queue | Nous n'utilisons pas les files |
-| CKV2_AZURE_21 (×2) | Journaux de lecture des blobs | Les lectures sont déjà journalisées par l'application (événement `document_lu`, avec l'agent et le dossier) dans Application Insights |
+| CKV2_AZURE_21 (×2) | Journaux de lecture des blobs | Les lectures sont déjà journalisées par l'application (événement `document_lu`, avec l'agent et le dossier) dans les journaux de l'application (Log Analytics) |
