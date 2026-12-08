@@ -15,7 +15,7 @@ Méthode du TP 1 : pour chaque actif on se demande qui peut l'attaquer et commen
 | Menace | Cible (service ou chaîne) | Exigence concernée | Priorité | Contrôle qui la couvre |
 |---|---|---|---|---|
 | Un agent lit les documents d'un dossier qui n'est pas le sien | Service (API) | Besoin du client | Haute | Vérification du propriétaire du dossier à chaque requête (réponse 404), tests pytest |
-| Un jeton d'agent volé ou deviné est utilisé depuis Internet | Service | E6 | Haute | Jetons aléatoires de 256 bits, seule leur empreinte est stockée ; alerte Azure Monitor sur les refus répétés, e-mail |
+| Un jeton d'agent volé ou deviné est utilisé depuis Internet | Service | Besoin du client, E2 | Haute | Jetons aléatoires de 256 bits impossibles à deviner, seule leur empreinte est stockée ; un jeton se révoque en retirant son empreinte |
 | Un lien de dépôt envoyé au candidat sert à lire ou à écraser des documents | Service | Besoin du client | Moyenne | Le lien ne permet que le dépôt (aucune lecture), il ne marche plus après la décision, 10 documents de 5 Mo au plus ; seule l'empreinte du lien est stockée |
 | Un fichier malveillant (exécutable) est déposé | Service | Besoin du client | Moyenne | Types reconnus par leurs premiers octets, pas par le nom : PDF, PNG, JPEG seulement (réponse 415) |
 | Les documents sont lisibles publiquement ou par une clé partagée | Plateforme (stockage) | E5 | Haute | Règles Rego R2 et R3 bloquantes, clé partagée désactivée, script de dérive quotidien |
@@ -27,6 +27,5 @@ Méthode du TP 1 : pour chaque actif on se demande qui peut l'attaquer et commen
 | Une dépendance a une faille critique publiée et reste en production | Service, chaîne | E4 | Haute | Trivy bloquant sur les CRITICAL corrigeables, Dependabot quotidien, rescan quotidien du SBOM de production |
 | Une configuration dangereuse est déployée (stockage public, admin du registre, rôle trop large) | Plateforme | E5 | Haute | Conftest (Rego) sur le plan Terraform, bloquant en PR et avant `apply` |
 | Quelqu'un modifie la production à la main dans le portail Azure | Plateforme | E5 | Moyenne | Workflow de dérive quotidien qui compare Azure à l'état Terraform et ouvre une issue |
-| Une attaque en production passe inaperçue | Service | E6 | Haute | Journaux dans Application Insights, alerte sur plus de 20 refus en 5 minutes, e-mail à l'équipe |
 | Une action GitHub ou une image de base compromise s'introduit dans le build | Pipeline | E3, E4 | Moyenne | Image de base épinglée par digest, outils téléchargés par version fixe, Dependabot pour les actions |
 | L'état Terraform (qui contient des valeurs sensibles) est lu | Plateforme | E2 | Moyenne | État dans un compte de stockage Azure accessible seulement par Entra ID, jamais dans le dépôt |
