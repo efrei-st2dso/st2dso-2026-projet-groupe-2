@@ -59,7 +59,7 @@ jobs:
       - name: Rechercher des secrets dans l'historique
         run: gitleaks git --redact --verbose --exit-code 1 .
 
-  # Menaces E3/E4 : code cassé ou dépendance vulnérable
+  # Menace E4 : code cassé ou dépendance vulnérable (+ SBOM pour E3)
   app:
     runs-on: ubuntu-24.04
     steps:
@@ -128,7 +128,7 @@ jobs:
           path: image.tar
           retention-days: 1
 
-  # Menace E3 : une modification d'infrastructure dangereuse. Le plan est vérifié par les règles Rego (bloquant).
+  # Menace E5 : une modification d'infrastructure dangereuse. Le plan est vérifié par les règles Rego (bloquant).
   # Identité PLAN : lecture seule, acceptée pour les pull requests et la branche main.
   infra-plan:
     runs-on: ubuntu-24.04
@@ -197,7 +197,7 @@ jobs:
       - name: Checkov (informatif, image fixée par digest)
         run: docker run --rm -v "$PWD:/tf" -w /tf "$CHECKOV_IMAGE" --directory . --framework terraform --compact --quiet --soft-fail
 
-  # Menaces E1/E4 : seul le code relu de main part en production, et seule une image
+  # Menaces E1/E3/E4 : seul le code relu de main part en production, et seule une image
   # contrôlée et signée par ce workflow peut être déployée.
   # Identité DEPLOY : acceptée uniquement pour l'environnement GitHub « production ».
   deploy:
