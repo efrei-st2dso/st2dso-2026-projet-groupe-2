@@ -33,7 +33,6 @@ env:
   TF_VAR_resource_group_name: ${{ vars.AZURE_RESOURCE_GROUP }}
   TF_VAR_container_app_environment_id: ${{ vars.AZURE_CONTAINER_APP_ENVIRONMENT_ID }}
   TF_VAR_agents_hashes: ${{ vars.AGENTS_HASHES }}
-  TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
 
 jobs:
   # Menace E2 : un secret poussé dans le dépôt. On cherche dans TOUT l'historique (bloquant).

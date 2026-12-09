@@ -86,7 +86,7 @@ resource "azurerm_role_assignment" "coffre_blob" {
   principal_id         = azurerm_user_assigned_identity.coffre.principal_id
 }
 
-# --- Journaux et surveillance (menace E6) ---------------------------------------
+# --- Journaux et surveillance ----------------------------------------------------
 
 resource "azurerm_log_analytics_workspace" "logs" {
   name                = "log-${local.prefixe}"

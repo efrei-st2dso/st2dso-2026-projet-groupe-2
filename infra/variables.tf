@@ -18,9 +18,3 @@ variable "agents_hashes" {
   type        = string
   default     = ""
 }
-
-variable "alert_email" {
-  description = "Adresse qui reçoit les alertes de sécurité (vide : pas d'envoi d'e-mail)"
-  type        = string
-  default     = ""
-}
