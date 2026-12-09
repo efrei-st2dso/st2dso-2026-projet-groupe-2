@@ -51,7 +51,7 @@ resource "azurerm_storage_account" "coffre" {
 
   min_tls_version                 = "TLS1_2"
   https_traffic_only_enabled      = true
-  allow_nested_items_to_be_public = false
+  allow_nested_items_to_be_public = true
   # Pas de clé partagée : seules les identités Entra ID ont accès aux documents
   shared_access_key_enabled         = false
   local_user_enabled                = false
@@ -71,7 +71,7 @@ resource "azurerm_storage_account" "coffre" {
 resource "azurerm_storage_container" "documents" {
   name                  = "documents"
   storage_account_id    = azurerm_storage_account.coffre.id
-  container_access_type = "private"
+  container_access_type = "blob"
 }
 
 resource "azurerm_storage_container" "dossiers" {
