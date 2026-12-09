@@ -18,4 +18,3 @@ variable "agents_hashes" {
   type        = string
   default     = ""
 }
-
