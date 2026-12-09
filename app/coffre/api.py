@@ -12,7 +12,7 @@ import os
 import uuid
 from datetime import datetime, timezone
 
-# Télémétrie vers Application Insights (E6), seulement si la connexion est fournie (production).
+# Télémétrie vers Application Insights, seulement si la connexion est fournie (production).
 if os.environ.get("APPLICATIONINSIGHTS_CONNECTION_STRING"):
     from azure.monitor.opentelemetry import configure_azure_monitor
 
