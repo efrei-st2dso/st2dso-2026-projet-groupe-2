@@ -1,5 +1,5 @@
 # Dépendances de l'application, versions exactes (vérifiées sur PyPI le 08/12/2026)
-fastapi==0.165.2
+fastapi==0.168.3
 uvicorn==0.56.0
 python-multipart==0.0.34
 azure-identity==1.27.1
